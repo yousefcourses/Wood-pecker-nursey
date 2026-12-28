@@ -61,6 +61,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0d0d0d">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="icon" href="data:,">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Wood Pecker">
   <meta name="description" content="نام إدارة أطفال حضانة Wood Pecker">
@@ -1474,6 +1476,7 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
         <div class="form-grid">
           <div class="fg full"><label>اسم الطفل الكامل <span class="req-mark">*</span></label><input id="f-name"
               type="text" placeholder="أدخل الاسم الكامل"></div>
+          <div class="fg full"><label>الجنس <span class="req-mark">*</span></label><select id="f-gender"><option value="">اختر</option><option value="male">ذكر</option><option value="female">أنثى</option></select></div>
         </div>
       </div>
 
@@ -1958,21 +1961,12 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
         showView(page.view);
         err.classList.add('hide');
         try { sessionStorage.setItem('woodpecker_unlocked_page', pageId); } catch (e) { }
-        if (page.id === 'admin') setTimeout(showStorageWarning, 500);
       } else {
         err.classList.remove('hide');
         document.getElementById('lock-inp').value = '';
         document.getElementById('lock-inp').classList.add('shake');
         setTimeout(() => document.getElementById('lock-inp').classList.remove('shake'), 500);
       }
-    }
-
-    function showStorageWarning() {
-      document.getElementById('storage-warning-bg').classList.add('show');
-    }
-
-    function closeStorageWarning() {
-      document.getElementById('storage-warning-bg').classList.remove('show');
     }
 
     function lockApp() {
@@ -2036,7 +2030,7 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
     const pwaBanner = document.getElementById('pwa-banner');
     const manifestData = {
       name: "حضانة Wood Pecker", short_name: "Wood Pecker",
-      start_url: ".", display: "standalone",
+      start_url: location.href.split('#')[0], display: "standalone",
       background_color: "#0d0d0d", theme_color: "#5b8a83",
       dir: "rtl", lang: "ar",
       icons: [{ src: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' fill='%230d0d0d'/><circle cx='50' cy='50' r='45' fill='%23cc1a1a' opacity='.2'/></svg>", sizes: "512x512", type: "image/svg+xml" }]

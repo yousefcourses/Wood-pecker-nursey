@@ -1529,6 +1529,7 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
         <div class="form-grid">
           <div class="fg full"><label>اسم الطفل الكامل <span class="req-mark">*</span></label><input id="f-name"
               type="text" placeholder="أدخل الاسم الكامل"></div>
+          <div class="fg full"><label>المنطقة</label><input id="f-area" type="text" placeholder="منطقة السكن"></div>
           <div class="fg full"><label>الجنس <span class="req-mark">*</span></label><select id="f-gender"><option value="">اختر</option><option value="male">ذكر</option><option value="female">أنثى</option></select></div>
         </div>
       </div>
@@ -2245,7 +2246,8 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
       <td>${isStudentStopped(s) ? '—' : fmtDate(s.end)}</td>
       <td style="white-space:normal;line-height:1.6">${sBadge(s)}</td>
       <td>${remaining > 0 ? `<span class="badge" style="background:#fce8e8;color:#a01414;display:inline-block">${remaining} د.أ</span>` : '<span style="color:var(--text2);font-size:12px">—</span>'}</td>
-      <td><div class="act-btns">
+      <td style="white-space:normal"><div class="act-btns" style="flex-wrap:wrap">
+        ${!isStudentStopped(s) && getStatus(s.end) === 'expired' ? `<button class="ib" style="color:#a01414;border-color:#a01414;background:#fce8e8;font-family:inherit;font-weight:700;white-space:nowrap" onclick="openRenew(${i})">تجديد الاشتراك</button>` : ''}
         <button class="ib" onclick="viewStudent(${i})" title="عرض"><i class="ti ti-eye"></i></button>
         <button class="ib" onclick="editStudent(${i})" title="تعديل"><i class="ti ti-edit"></i></button>
         <button class="ib wa" onclick="openWhatsApp(${i})" title="إرسال رسالة واتساب"><i class="ti ti-brand-whatsapp"></i></button>
@@ -2413,6 +2415,7 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
         belt: document.getElementById('f-belt').value,
  days: document.getElementById('f-days').value,
  gender: document.getElementById('f-gender').value,
+ area: document.getElementById('f-area').value.trim(),
         created: new Date().toISOString()
       };
       const eid = document.getElementById('f-edit-id').value;
@@ -2462,7 +2465,7 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
       document.getElementById('f-edit-id').value = '';
       document.getElementById('form-title').textContent = 'تسجيل طفل جديد';
       document.getElementById('save-btn-lbl').textContent = 'حفظ التسجيل';
-      ['f-name', 'f-dad', 'f-start', 'f-end', 'f-notes', 'f-belt', 'f-days', 'f-gender'].forEach(id => document.getElementById(id).value = '');
+      ['f-name', 'f-dad', 'f-start', 'f-end', 'f-notes', 'f-belt', 'f-days', 'f-gender', 'f-area'].forEach(id => document.getElementById(id).value = '');
       document.getElementById('f-dad-code').value = '+962';
       setPhoneCode('+962');
       buildBeltGrid('');
@@ -2483,6 +2486,7 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
       document.getElementById('f-belt').value = s.belt || '';
  document.getElementById('f-days').value = s.days || '';
  document.getElementById('f-gender').value = s.gender || '';
+ document.getElementById('f-area').value = s.area || '';
       buildBeltGrid(s.belt || '');
       document.getElementById('form-title').textContent = 'تعديل: ' + s.name;
       document.getElementById('save-btn-lbl').textContent = 'حفظ التعديلات';
@@ -2604,6 +2608,7 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
     <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:14px">${sBadge(s)} ${beltBadge(s.belt)} ${s.days ? `<span>أيام الدوام: ${s.days}</span>` : ''} ${s.gender ? `<span>${s.gender === 'male' ? 'ذكر' : 'أنثى'}</span>` : ''}</div>
     <div class="detail-row"><span class="dk">الاسم</span><span style="font-weight:600">${s.name}</span></div>
     <div class="detail-row"><span class="dk">رقم الهاتف</span><span dir="ltr">${s.dad || '—'}</span></div>
+    <div class="detail-row"><span class="dk">المنطقة</span><span>${s.area || '—'}</span></div>
     <div class="detail-row"><span class="dk">تاريخ التسجيل</span><span>${fmtDate(s.start)}</span></div>
     <div class="detail-row"><span class="dk">انتهاء الاشتراك</span><span>${isStudentStopped(s) ? '—' : fmtDate(s.end)}</span></div>
     <div class="detail-row"><span class="dk">الحالة</span><span>${isStudentStopped(s) ? '<span class="badge b-stopped">متوقف عن الحضانة</span>' : '<span class="badge b-act">نشط</span>'}</span></div>
@@ -2811,6 +2816,69 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
       toast(newRemaining > 0 ? 'تم تسجيل دفعة جزئية، الباقي ' + newRemaining + ' د.أ ✓' : 'تم تسديد كامل الباقي ✓');
       try { localStorage.setItem('woodpecker_payments', JSON.stringify(payments)); } catch (e) { }
       await fbSaveDoc('payments', p._id, p);
+    }
+
+    // ── تجديد الاشتراك من القائمة الرئيسية ──
+    function openRenew(i) {
+      const s = students[i];
+      const rem = getStudentRemaining(s.name);
+      const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const addMonth = d => {
+        const r = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+        r.setDate(Math.min(d.getDate(), new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate()));
+        return r;
+      };
+      const now = new Date(); now.setHours(0, 0, 0, 0);
+      let next = addMonth(new Date(s.end + 'T00:00:00'));
+      if (next <= now) next = addMonth(now);
+      const reasons = ['اشتراك شهري', 'رسوم المواصلات', 'أنشطة ورحلات', 'أخرى'];
+      document.getElementById('modal-title').textContent = 'تجديد اشتراك - ' + s.name;
+      document.getElementById('modal-body').innerHTML = `
+    <div style="background:var(--surface2);border:1px solid var(--border2);border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13px">
+      انتهى: <b style="color:#a01414">${fmtDate(s.end)}</b> &nbsp; الباقي الحالي: <b style="color:#a01414">${rem > 0 ? rem + ' د.أ' : 'لا يوجد'}</b>
+    </div>
+    <div class="form-grid">
+      <div class="fg"><label>المبلغ (دينار) *</label><input id="rn-amount" type="number" min="0" step="0.5" placeholder="0.00"></div>
+      <div class="fg"><label>التاريخ *</label><input id="rn-date" type="date" value="${iso(now)}"></div>
+      <div class="fg"><label>الباقي بعد الدفعة (دينار)</label><input id="rn-rem" type="number" min="0" step="0.5" value="${rem || ''}" placeholder="0.00"></div>
+      <div class="fg"><label>ملاحظات</label><input id="rn-notes" type="text" placeholder="ملاحظات إضافية..."></div>
+      <div class="fg full"><label>سبب الدفع *</label><div class="chip-wrap">
+        ${reasons.map((r, n) => `<label class="chip"><input type="checkbox" class="rn-reason" value="${r}" ${n ? '' : 'checked'}>${r}</label>`).join('')}
+      </div></div>
+      <div class="fg full"><label>تاريخ الانتهاء الجديد *</label><input id="rn-end" type="date" value="${iso(next)}"></div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+      <button class="btn-s" onclick="closeModal()">إلغاء</button>
+      <button class="btn-p" onclick="confirmRenew(${i})"><i class="ti ti-check"></i> حفظ</button>
+    </div>`;
+      document.getElementById('modal-bg').classList.add('show');
+    }
+
+    function confirmRenew(i) {
+      const s = students[i];
+      const val = id => document.getElementById(id).value.trim();
+      const amount = val('rn-amount'), date = val('rn-date'), end = val('rn-end');
+      const reason = [...document.querySelectorAll('.rn-reason:checked')].map(c => c.value).join(' + ');
+      if (!amount || parseFloat(amount) < 0 || !date || !end || !reason) { toast('يرجى ملء الحقول المطلوبة *', true); return; }
+      if (end <= s.end) { toast('تاريخ الانتهاء الجديد يجب أن يكون بعد القديم', true); return; }
+      const ts = Date.now();
+      const p = {
+        _id: 'p_' + ts + '_' + Math.random().toString(36).slice(2, 7),
+        id: ts, name: s.name, amount, date, remaining: val('rn-rem'), reason,
+        notes: 'تجديد حتى ' + fmtDate(end) + (val('rn-notes') ? ' | ' + val('rn-notes') : '')
+      };
+      payments.unshift(p);
+      s.end = end;
+      if (s._id) pendingLocalEdits.set(s._id, ts);
+      save();
+      try { localStorage.setItem('woodpecker_payments', JSON.stringify(payments)); } catch (e) { }
+      logChange('الدفعات', 'تجديد اشتراك', s.name + ' — ' + amount + ' د.أ');
+      window.firebaseSave(s, s._id || i);
+      fbSaveDoc('payments', p._id, p);
+      closeModal();
+      renderStudents();
+      if (document.getElementById('tab-search').classList.contains('show')) doSearch();
+      toast('تم تجديد الاشتراك حتى ' + fmtDate(end) + ' ✓');
     }
 
     function addRemaining(i) {

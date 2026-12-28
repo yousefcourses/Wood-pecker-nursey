@@ -3,6 +3,59 @@
 
 <head>
 <script>
+/* تسجيل الدخول في Firebase من الخلفية */
+(function () {
+  const KEY = 'AIzaSyA80eNRjuaTo4YcqHvvpe5wNoAFmaHElcM', SAVE = 'woodpecker_auth';
+  const real = window.fetch.bind(window);
+  let session = null, waiting = [];
+  try { session = JSON.parse(sessionStorage.getItem(SAVE)); } catch (e) { }
+  function set(s) {
+    session = s;
+    try { s ? sessionStorage.setItem(SAVE, JSON.stringify(s)) : sessionStorage.removeItem(SAVE); } catch (e) { }
+    if (s) { waiting.forEach(go => go()); waiting = []; }
+  }
+  async function call(action, body) {
+    const r = await real(`https://identitytoolkit.googleapis.com/v1/accounts:${action}?key=${KEY}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const d = await r.json();
+    if (!r.ok) throw new Error((d.error && d.error.message) || 'AUTH_FAILED');
+    return d;
+  }
+  const make = (id, refresh, seconds) => ({ id, refresh, until: Date.now() + (seconds - 60) * 1000 });
+  async function token() {
+    while (!session) await new Promise(go => waiting.push(go));
+    if (Date.now() > session.until) {
+      const r = await real(`https://securetoken.googleapis.com/v1/token?key=${KEY}`, { method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(session.refresh) });
+      if (!r.ok) { if (r.status === 400) { set(null); location.reload(); } throw new Error('refresh failed'); }
+      const d = await r.json();
+      set(make(d.id_token, d.refresh_token, +d.expires_in));
+    }
+    return session.id;
+  }
+  window.fbAuth = {
+    signedIn: () => !!session,
+    signOut: () => set(null),
+    async signIn(email, password) {
+      const d = await call('signInWithPassword', { email, password, returnSecureToken: true });
+      set(make(d.idToken, d.refreshToken, +d.expiresIn));
+    },
+    async changePassword(email, oldPass, newPass) {
+      await this.signIn(email, oldPass);
+      const d = await call('update', { idToken: session.id, password: newPass, returnSecureToken: true });
+      set(make(d.idToken, d.refreshToken, +d.expiresIn));
+    }
+  };
+  window.fetch = async function (url, options) {
+    if (!String(url).includes('firestore.googleapis')) return real(url, options);
+    const t = await token();
+    return real(url, { ...options, headers: { ...(options && options.headers), Authorization: 'Bearer ' + t } });
+  };
+})();
+</script>
+
+<script>
 (function () {
   const real = window.fetch.bind(window), KEY = 'woodpecker_queue';
   let q = [], running = null;
@@ -1358,7 +1411,7 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
       </div>
       <button class="lock-btn" onclick="tryUnlock()"><i class="ti ti-lock-open" style="font-size:14px"></i>
         دخول</button>
-      <div class="lock-err hide" id="lock-err">كلمة المرور غير صحيحة</div>
+      <div class="lock-err hide" id="lock-err">كلمة المرور غير صحيحة أو لا يوجد اتصال</div>
     </div>
   </div>
 
@@ -1858,30 +1911,11 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
     // to reveal on unlock ('main-app' for the admin panel, or any
     // other top-level container such as 'developer-page').
     const PAGES = [
-      { id: 'admin', name: 'Lama Nabulsi', password: '1122', view: 'main-app' },
-      { id: 'developer', name: 'Developer', password: 'dev1122', view: 'developer-page' },
+      { id: 'admin', name: 'Lama Nabulsi', email: 'lama.nabulsi@woodpecker.example', view: 'main-app' },
+      { id: 'developer', name: 'Developer', email: 'developer@woodpecker.example', view: 'developer-page' },
     ];
 
-    // ── Password overrides (stored locally, take priority over the defaults above) ──
-    let passwordOverrides = {};
-    try { passwordOverrides = JSON.parse(localStorage.getItem('woodpecker_passwords') || '{}'); } catch (e) { }
-
-    function getPage(id) {
-      const p = PAGES.find(p => p.id === id);
-      if (!p) return p;
-      const eff = passwordOverrides[id];
-      return eff ? { ...p, password: eff } : p;
-    }
-
-    function changePassword(pageId, oldPass, newPass) {
-      const page = getPage(pageId);
-      if (!page) return { ok: false, msg: 'حساب غير معروف' };
-      if (oldPass !== page.password) return { ok: false, msg: 'كلمة المرور الحالية غير صحيحة' };
-      if (!newPass || newPass.length < 4) return { ok: false, msg: 'كلمة المرور الجديدة يجب أن تكون 4 أحرف على الأقل' };
-      passwordOverrides[pageId] = newPass;
-      try { localStorage.setItem('woodpecker_passwords', JSON.stringify(passwordOverrides)); } catch (e) { }
-      return { ok: true };
-    }
+    const getPage = id => PAGES.find(p => p.id === id);
 
     function openChangePasswordModal() {
       const pageId = sessionStorage.getItem('woodpecker_unlocked_page') || 'admin';
@@ -1912,15 +1946,16 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
       if (first) setTimeout(() => first.focus(), 50);
     }
 
-    function submitChangePassword(pageId) {
+    async function submitChangePassword(pageId) {
       const oldPass = (document.getElementById('cp-old') || {}).value || '';
       const newPass = (document.getElementById('cp-new') || {}).value || '';
       const newPass2 = (document.getElementById('cp-new2') || {}).value || '';
       const errBox = document.getElementById('cp-err');
       const showErr = (m) => { if (errBox) { errBox.textContent = m; errBox.style.display = 'block'; } };
       if (newPass !== newPass2) { showErr('كلمة المرور الجديدة وتأكيدها غير متطابقين'); return; }
-      const res = changePassword(pageId, oldPass, newPass);
-      if (!res.ok) { showErr(res.msg); return; }
+      if (newPass.length < 6) { showErr('كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل'); return; }
+      try { await fbAuth.changePassword(getPage(pageId).email, oldPass, newPass); }
+      catch (e) { showErr('تعذر التغيير، تأكد من كلمة المرور الحالية ومن الاتصال'); return; }
       closeModal();
       toast('تم تغيير كلمة المرور بنجاح');
     }
@@ -1951,12 +1986,14 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
       if (viewId === 'developer-page') renderDevLog();
     }
 
-    function tryUnlock() {
+    async function tryUnlock() {
       const pageId = document.getElementById('page-select').value;
       const page = getPage(pageId);
       const val = document.getElementById('lock-inp').value;
       const err = document.getElementById('lock-err');
-      if (page && val === page.password) {
+      let ok = false;
+      try { await fbAuth.signIn(page.email, val); ok = true; } catch (e) { }
+      if (ok) {
         lockScreen.classList.add('hide');
         showView(page.view);
         err.classList.add('hide');
@@ -1970,6 +2007,7 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
     }
 
     function lockApp() {
+      fbAuth.signOut();
       try { sessionStorage.removeItem('woodpecker_unlocked_page'); } catch (e) { }
       hideAllViews();
       lockScreen.classList.remove('hide');
@@ -1983,7 +2021,7 @@ body{font-weight:600}input,select,textarea,button,td{font-weight:600}
     try {
       const savedPageId = sessionStorage.getItem('woodpecker_unlocked_page');
       const savedPage = savedPageId && getPage(savedPageId);
-      if (savedPage) {
+      if (savedPage && fbAuth.signedIn()) {
         document.getElementById('page-select').value = savedPage.id;
         lockScreen.classList.add('hide');
         showView(savedPage.view);
